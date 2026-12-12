@@ -1,0 +1,59 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: tradeflow
+      POSTGRES_USER: tradeflow
+      POSTGRES_PASSWORD: tradeflow
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - tradeflow-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tradeflow -d tradeflow"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  migrate:
+    build: .
+    command: ["node", "dist/migrate.js"]
+    environment:
+      DATABASE_URL: postgres://tradeflow:tradeflow@db:5432/tradeflow
+      JWT_SECRET: local-compose-only-change-me-please-32chars
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: "no"
+
+  api:
+    build: .
+    command: ["node", "dist/index.js"]
+    environment:
+      NODE_ENV: development
+      PORT: 3000
+      DATABASE_URL: postgres://tradeflow:tradeflow@db:5432/tradeflow
+      JWT_SECRET: local-compose-only-change-me-please-32chars
+      SIMULATED_FEE_BPS: 10
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  worker:
+    build: .
+    command: ["node", "dist/worker-main.js"]
+    environment:
+      NODE_ENV: development
+      DATABASE_URL: postgres://tradeflow:tradeflow@db:5432/tradeflow
+      JWT_SECRET: local-compose-only-change-me-please-32chars
+      SIMULATED_FEE_BPS: 10
+      WORKER_POLL_MS: 500
+      WORKER_LEASE_SECONDS: 30
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+volumes:
+  tradeflow-db:
