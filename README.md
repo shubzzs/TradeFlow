@@ -10,11 +10,14 @@ Requirements: Node.js 22+ and Docker with the Compose plugin.
 
 ```sh
 cp .env.example .env
-# Set JWT_SECRET to a random value of at least 32 characters.
+# Replace JWT_SECRET with a random value of at least 32 characters.
+# For example: node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'))"
 docker compose up --build
 ```
 
 The API listens on `http://localhost:3000`. PostgreSQL data is stored in the `tradeflow-db` volume. The `migrate` service applies the versioned initial schema and seeds `ACME`, `NORTH`, `PIONEER`, and `RIVER`; the API and worker start after migration succeeds.
+
+Compose reads `JWT_SECRET` from `.env` and requires it to be set. The same secret is passed to the migration, API, and worker services; do not commit `.env` or use a production secret for local development.
 
 Without Compose, start PostgreSQL separately, set `DATABASE_URL` and `JWT_SECRET`, then run:
 
@@ -82,3 +85,23 @@ npm run test:integration
 ```
 
 The integration suite creates test users/orders and does not clean them up; use a disposable test database, not development or production data.
+
+## Developer handoff
+
+### Local development
+
+1. Install Node.js 22 or newer and PostgreSQL. From the repository root, run `npm ci`.
+2. Set `DATABASE_URL` to a database dedicated to TradeFlow and set `JWT_SECRET` to a random value of at least 32 characters. `.env.example` shows the supported settings.
+3. Run `npm run migrate` once to apply the schema and seed the synthetic instruments.
+4. Start the API with `npm run dev`, then start the durable order worker in a second terminal with `npm run dev:worker`.
+5. Confirm `GET /health/live` returns `200` and `GET /health/ready` returns `200` before using the API. Read `GET /openapi.json` for the HTTP contract.
+
+For a code change, the standard checks are `npm run build` and `npm test`. To verify PostgreSQL transaction, worker, and concurrency behavior, point `TEST_DATABASE_URL` at a separate disposable database and run `npm run test:integration`. The integration tests apply the database schema and leave their test records in place.
+
+### Runtime boundaries
+
+TradeFlow is a learning simulator, not production trading software. It uses fixed seeded prices and simulated balances only. Do not connect broker/exchange credentials, real market feeds, payment systems, or real-money accounts. PostgreSQL is the source of truth for orders, reservations, events, and worker jobs; the worker must run for accepted orders to progress. A `FILLED` order represents only a deterministic simulated execution.
+
+### Operational verification
+
+After startup, register a user, authenticate with the returned bearer token, submit a market buy with a unique `Idempotency-Key`, then poll `GET /api/v1/orders/{orderId}` until it reaches `FILLED`. Check `GET /api/v1/account` to confirm the synthetic cash and position update. Repeat the same submission with the same key and payload to confirm the original order is returned; a different payload with that key should return `409`. Use a fresh registration address and idempotency key for each run.
