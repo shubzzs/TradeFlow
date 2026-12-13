@@ -1,0 +1,97 @@
+@import "tailwindcss";
+
+/* ─── Custom theme tokens ─────────────────────────────── */
+@theme {
+  --color-tf-base:     #07080d;
+  --color-tf-surface:  #0d0f17;
+  --color-tf-elevated: #12151f;
+  --color-tf-border:   #1e2235;
+  --color-tf-muted:    #2a2f45;
+
+  --color-tf-text:     #e8eaf2;
+  --color-tf-sub:      #7b82a0;
+  --color-tf-dim:      #454d68;
+
+  --color-tf-indigo:   #6366f1;
+  --color-tf-cyan:     #06b6d4;
+  --color-tf-green:    #10b981;
+  --color-tf-red:      #ef4444;
+  --color-tf-yellow:   #f59e0b;
+  --color-tf-blue:     #3b82f6;
+
+  --radius-tf: 12px;
+}
+
+/* ─── Base reset & body ───────────────────────────────── */
+*, *::before, *::after { box-sizing: border-box; }
+
+html { -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
+
+body {
+  background: #07080d;
+  color: #e8eaf2;
+  font-family: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  min-height: 100vh;
+}
+
+/* ─── Scrollbars ──────────────────────────────────────── */
+::-webkit-scrollbar { width: 5px; height: 5px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: #2a2f45; border-radius: 99px; }
+::-webkit-scrollbar-thumb:hover { background: #3a4060; }
+
+/* ─── Keyframes ───────────────────────────────────────── */
+@keyframes shimmer {
+  0%   { background-position: -800px 0; }
+  100% { background-position:  800px 0; }
+}
+@keyframes spinKf    { to { transform: rotate(360deg); } }
+@keyframes fadeUpKf  { from { opacity:0; transform:translateY(10px); } to { opacity:1; transform:translateY(0); } }
+@keyframes slideInKf { from { opacity:0; transform:translateX(20px); } to { opacity:1; transform:translateX(0); } }
+@keyframes pulseGlow {
+  0%,100% { box-shadow: 0 0 0 0 rgba(16,185,129,.5); }
+  50%      { box-shadow: 0 0 0 6px rgba(16,185,129,0); }
+}
+@keyframes borderPulse {
+  0%,100% { opacity:.6; }
+  50%      { opacity:1; }
+}
+@keyframes float {
+  0%,100% { transform: translateY(0px); }
+  50%      { transform: translateY(-6px); }
+}
+
+/* ─── Utility classes ─────────────────────────────────── */
+.shimmer {
+  background: linear-gradient(90deg,#12151f 25%,#1a1e2e 50%,#12151f 75%);
+  background-size: 800px 100%;
+  animation: shimmer 1.6s ease-in-out infinite;
+}
+.spin        { animation: spinKf    .7s linear infinite; }
+.fade-up     { animation: fadeUpKf  .25s ease both; }
+.slide-in    { animation: slideInKf .3s ease both; }
+.pulse-green { animation: pulseGlow  2s infinite; }
+.float       { animation: float     3s ease-in-out infinite; }
+
+/* ─── Glass card base ─────────────────────────────────── */
+.glass {
+  background: rgba(13,15,23,.85);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+}
+
+/* ─── Gradient text ───────────────────────────────────── */
+.gradient-text {
+  background: linear-gradient(135deg, #818cf8 0%, #06b6d4 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+}
+
+/* ─── Custom input reset ──────────────────────────────── */
+input, select, textarea {
+  background: transparent;
+  outline: none;
+}
+input[type="number"]::-webkit-inner-spin-button,
+input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; }

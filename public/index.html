@@ -1,0 +1,430 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TradeFlow — Simulator</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <!-- AUTH SCREEN -->
+  <div id="auth-screen" class="screen active">
+    <div class="auth-bg">
+      <div class="auth-grid"></div>
+      <div class="auth-glow"></div>
+    </div>
+    <div class="auth-container">
+      <div class="auth-brand">
+        <div class="brand-icon">
+          <svg viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <path d="M4 24 L10 16 L16 20 L22 10 L28 14" stroke="url(#grad1)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+            <defs>
+              <linearGradient id="grad1" x1="4" y1="24" x2="28" y2="10" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#6366f1"/>
+                <stop offset="100%" stop-color="#06b6d4"/>
+              </linearGradient>
+            </defs>
+          </svg>
+        </div>
+        <h1 class="brand-name">TradeFlow</h1>
+        <p class="brand-sub">Educational Trading Simulator</p>
+      </div>
+
+      <div class="auth-card">
+        <div class="auth-tabs">
+          <button class="auth-tab active" id="tab-login" onclick="switchAuthTab('login')">Sign In</button>
+          <button class="auth-tab" id="tab-register" onclick="switchAuthTab('register')">Register</button>
+        </div>
+
+        <form id="login-form" class="auth-form" onsubmit="handleLogin(event)">
+          <div class="form-group">
+            <label>Email</label>
+            <input type="email" id="login-email" placeholder="you@example.com" required autocomplete="email" />
+          </div>
+          <div class="form-group">
+            <label>Password</label>
+            <div class="input-wrap">
+              <input type="password" id="login-password" placeholder="••••••••••••" required autocomplete="current-password" />
+              <button type="button" class="eye-btn" onclick="togglePassword('login-password')">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+              </button>
+            </div>
+          </div>
+          <div id="login-error" class="form-error hidden"></div>
+          <button type="submit" class="btn btn-primary btn-full" id="login-btn">
+            <span class="btn-text">Sign In</span>
+            <span class="btn-spinner hidden"></span>
+          </button>
+        </form>
+
+        <form id="register-form" class="auth-form hidden" onsubmit="handleRegister(event)">
+          <div class="form-group">
+            <label>Email</label>
+            <input type="email" id="reg-email" placeholder="you@example.com" required autocomplete="email" />
+          </div>
+          <div class="form-group">
+            <label>Password <span class="label-hint">min 12 chars</span></label>
+            <div class="input-wrap">
+              <input type="password" id="reg-password" placeholder="••••••••••••" required minlength="12" autocomplete="new-password" />
+              <button type="button" class="eye-btn" onclick="togglePassword('reg-password')">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+              </button>
+            </div>
+            <div class="password-strength" id="pw-strength">
+              <div class="strength-bar"><div class="strength-fill" id="strength-fill"></div></div>
+              <span id="strength-label">—</span>
+            </div>
+          </div>
+          <div id="reg-error" class="form-error hidden"></div>
+          <button type="submit" class="btn btn-primary btn-full" id="reg-btn">
+            <span class="btn-text">Create Account</span>
+            <span class="btn-spinner hidden"></span>
+          </button>
+          <p class="auth-note">You start with <strong>$100,000</strong> in simulated cash.</p>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- APP SCREEN -->
+  <div id="app-screen" class="screen">
+    <!-- Sidebar -->
+    <aside class="sidebar" id="sidebar">
+      <div class="sidebar-header">
+        <div class="brand-icon small">
+          <svg viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <path d="M4 24 L10 16 L16 20 L22 10 L28 14" stroke="url(#grad2)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+            <defs>
+              <linearGradient id="grad2" x1="4" y1="24" x2="28" y2="10" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#6366f1"/>
+                <stop offset="100%" stop-color="#06b6d4"/>
+              </linearGradient>
+            </defs>
+          </svg>
+        </div>
+        <span class="sidebar-brand">TradeFlow</span>
+        <button class="sidebar-close" onclick="toggleSidebar()">✕</button>
+      </div>
+
+      <nav class="sidebar-nav">
+        <a class="nav-item active" onclick="showPage('dashboard')" data-page="dashboard">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
+          Dashboard
+        </a>
+        <a class="nav-item" onclick="showPage('markets')" data-page="markets">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+          Markets
+        </a>
+        <a class="nav-item" onclick="showPage('trade')" data-page="trade">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+          Trade
+        </a>
+        <a class="nav-item" onclick="showPage('orders')" data-page="orders">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+          Orders
+          <span class="nav-badge" id="orders-badge" style="display:none"></span>
+        </a>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="user-card">
+          <div class="user-avatar" id="user-avatar">U</div>
+          <div class="user-info">
+            <div class="user-email" id="user-email-display">—</div>
+            <div class="user-role">Simulator Account</div>
+          </div>
+        </div>
+        <button class="btn-logout" onclick="logout()">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+          Logout
+        </button>
+      </div>
+    </aside>
+
+    <!-- Main content -->
+    <div class="main-wrap">
+      <header class="topbar">
+        <button class="hamburger" onclick="toggleSidebar()">
+          <span></span><span></span><span></span>
+        </button>
+        <div class="topbar-title" id="topbar-title">Dashboard</div>
+        <div class="topbar-actions">
+          <div class="market-status">
+            <span class="status-dot pulse"></span>
+            <span>Simulator Active</span>
+          </div>
+          <button class="btn btn-sm btn-ghost" onclick="refreshCurrentPage()">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
+          </button>
+        </div>
+      </header>
+
+      <main class="page-content">
+        <!-- DASHBOARD PAGE -->
+        <div id="page-dashboard" class="page active">
+          <div class="page-header">
+            <h2>Portfolio Overview</h2>
+            <p class="page-sub">Your simulated trading account at a glance</p>
+          </div>
+
+          <div class="stats-grid" id="account-stats">
+            <div class="stat-card shimmer">
+              <div class="stat-label">Total Balance</div>
+              <div class="stat-value" id="stat-balance">—</div>
+              <div class="stat-sub" id="stat-balance-sub"></div>
+            </div>
+            <div class="stat-card shimmer">
+              <div class="stat-label">Available Cash</div>
+              <div class="stat-value" id="stat-available">—</div>
+              <div class="stat-sub" id="stat-available-sub"></div>
+            </div>
+            <div class="stat-card shimmer">
+              <div class="stat-label">Reserved Cash</div>
+              <div class="stat-value" id="stat-reserved">—</div>
+              <div class="stat-sub">Locked in pending orders</div>
+            </div>
+            <div class="stat-card shimmer">
+              <div class="stat-label">Open Positions</div>
+              <div class="stat-value" id="stat-positions">—</div>
+              <div class="stat-sub">Distinct instruments held</div>
+            </div>
+          </div>
+
+          <div class="section-row">
+            <div class="section-col">
+              <div class="card">
+                <div class="card-header">
+                  <h3>Holdings</h3>
+                  <button class="btn btn-sm btn-ghost" onclick="showPage('trade')">+ Trade</button>
+                </div>
+                <div id="positions-table-wrap">
+                  <div class="empty-state" id="positions-empty" style="display:none">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" width="40" height="40"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2"/></svg>
+                    <p>No holdings yet. <a onclick="showPage('trade')" class="link">Start trading →</a></p>
+                  </div>
+                  <table class="data-table" id="positions-table" style="display:none">
+                    <thead><tr><th>Symbol</th><th>Quantity</th><th>Available</th><th>Reserved</th><th></th></tr></thead>
+                    <tbody id="positions-body"></tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+
+            <div class="section-col">
+              <div class="card">
+                <div class="card-header">
+                  <h3>Recent Orders</h3>
+                  <button class="btn btn-sm btn-ghost" onclick="showPage('orders')">View all →</button>
+                </div>
+                <div id="recent-orders-wrap">
+                  <div class="skeleton-list" id="recent-orders-skeleton">
+                    <div class="skeleton-row"></div>
+                    <div class="skeleton-row"></div>
+                    <div class="skeleton-row"></div>
+                  </div>
+                  <div id="recent-orders-list"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- MARKETS PAGE -->
+        <div id="page-markets" class="page">
+          <div class="page-header">
+            <h2>Markets</h2>
+            <p class="page-sub">Simulated instruments and their fixed prices</p>
+          </div>
+          <div class="card">
+            <div class="card-header">
+              <h3>Available Instruments</h3>
+              <div class="search-wrap">
+                <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                <input type="text" id="market-search" placeholder="Search symbol or name…" oninput="filterMarkets()" />
+              </div>
+            </div>
+            <div id="markets-skeleton" class="skeleton-list">
+              <div class="skeleton-row"></div><div class="skeleton-row"></div>
+              <div class="skeleton-row"></div><div class="skeleton-row"></div>
+            </div>
+            <table class="data-table" id="markets-table" style="display:none">
+              <thead><tr><th>Symbol</th><th>Name</th><th>Price</th><th></th></tr></thead>
+              <tbody id="markets-body"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- TRADE PAGE -->
+        <div id="page-trade" class="page">
+          <div class="page-header">
+            <h2>Place Order</h2>
+            <p class="page-sub">Submit a simulated market or limit order</p>
+          </div>
+
+          <div class="trade-layout">
+            <div class="trade-form-card card">
+              <form id="order-form" onsubmit="handleSubmitOrder(event)">
+                <div class="side-toggle">
+                  <button type="button" class="side-btn active buy-btn" id="side-buy" onclick="setSide('BUY')">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                    Buy
+                  </button>
+                  <button type="button" class="side-btn sell-btn" id="side-sell" onclick="setSide('SELL')">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                    Sell
+                  </button>
+                </div>
+
+                <div class="form-group">
+                  <label>Symbol</label>
+                  <div class="symbol-input-wrap">
+                    <input type="text" id="order-symbol" placeholder="e.g. ACME" required
+                      oninput="this.value = this.value.toUpperCase(); updateOrderPreview()"
+                      autocomplete="off" />
+                    <div class="symbol-dropdown" id="symbol-dropdown"></div>
+                  </div>
+                </div>
+
+                <div class="form-row">
+                  <div class="form-group">
+                    <label>Order Type</label>
+                    <select id="order-type" onchange="onOrderTypeChange(); updateOrderPreview()">
+                      <option value="MARKET">Market</option>
+                      <option value="LIMIT">Limit</option>
+                    </select>
+                  </div>
+                  <div class="form-group">
+                    <label>Quantity</label>
+                    <input type="text" id="order-quantity" placeholder="0.000000" required
+                      pattern="^(?:0|[1-9]\d{0,13})(?:\.\d{1,6})?$"
+                      oninput="updateOrderPreview()" />
+                  </div>
+                </div>
+
+                <div class="form-group" id="limit-price-group" style="display:none">
+                  <label>Limit Price <span class="label-hint">USD</span></label>
+                  <input type="text" id="order-limit-price" placeholder="0.00"
+                    pattern="^(?:0|[1-9]\d{0,15})(?:\.\d{1,2})?$"
+                    oninput="updateOrderPreview()" />
+                </div>
+
+                <div class="order-preview" id="order-preview" style="display:none">
+                  <div class="preview-title">Order Preview</div>
+                  <div class="preview-rows" id="preview-rows"></div>
+                </div>
+
+                <div id="order-error" class="form-error hidden"></div>
+                <div id="order-success" class="form-success hidden"></div>
+
+                <button type="submit" class="btn btn-full" id="order-submit-btn">
+                  <span class="btn-text" id="order-submit-text">Review Order</span>
+                  <span class="btn-spinner hidden"></span>
+                </button>
+              </form>
+            </div>
+
+            <div class="trade-info-col">
+              <div class="card instrument-card" id="selected-instrument-card" style="display:none">
+                <div class="instrument-header">
+                  <div>
+                    <div class="instrument-symbol" id="info-symbol">—</div>
+                    <div class="instrument-name" id="info-name">—</div>
+                  </div>
+                  <div class="instrument-price-wrap">
+                    <div class="instrument-price" id="info-price">—</div>
+                    <div class="price-label">Simulated Price</div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="card account-quick-card">
+                <div class="card-header"><h3>Account</h3></div>
+                <div class="quick-stat">
+                  <span>Available Cash</span>
+                  <span class="mono" id="trade-available-cash">—</span>
+                </div>
+                <div class="quick-stat">
+                  <span>Positions</span>
+                  <span class="mono" id="trade-positions-count">—</span>
+                </div>
+              </div>
+
+              <div class="card">
+                <div class="card-header"><h3>Fee Info</h3></div>
+                <div class="quick-stat">
+                  <span>Commission</span>
+                  <span class="mono">0.10% (10 bps)</span>
+                </div>
+                <div class="quick-stat">
+                  <span>Settlement</span>
+                  <span class="mono">Instant (simulated)</span>
+                </div>
+                <div class="quick-stat">
+                  <span>Order Types</span>
+                  <span class="mono">Market, Limit</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- ORDERS PAGE -->
+        <div id="page-orders" class="page">
+          <div class="page-header">
+            <h2>Order History</h2>
+            <p class="page-sub">All submitted orders and their current status</p>
+          </div>
+          <div class="card">
+            <div class="card-header">
+              <h3>Orders</h3>
+              <div class="orders-filters">
+                <select id="orders-filter-status" onchange="filterOrders()">
+                  <option value="">All Status</option>
+                  <option value="ACCEPTED">Accepted</option>
+                  <option value="PROCESSING">Processing</option>
+                  <option value="FILLED">Filled</option>
+                  <option value="REJECTED">Rejected</option>
+                  <option value="CANCELLED">Cancelled</option>
+                </select>
+              </div>
+            </div>
+            <div id="orders-skeleton" class="skeleton-list">
+              <div class="skeleton-row"></div><div class="skeleton-row"></div>
+              <div class="skeleton-row"></div><div class="skeleton-row"></div>
+            </div>
+            <div id="orders-list"></div>
+            <div class="pagination" id="orders-pagination"></div>
+          </div>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <!-- ORDER DETAIL MODAL -->
+  <div class="modal-overlay" id="order-modal" onclick="closeOrderModal(event)">
+    <div class="modal">
+      <div class="modal-header">
+        <div>
+          <h3 id="modal-title">Order Details</h3>
+          <div class="modal-id" id="modal-order-id"></div>
+        </div>
+        <button class="modal-close" onclick="closeOrderModal()">✕</button>
+      </div>
+      <div class="modal-body" id="modal-body">
+        <div class="skeleton-list">
+          <div class="skeleton-row"></div><div class="skeleton-row"></div><div class="skeleton-row"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- TOAST -->
+  <div id="toast-container"></div>
+
+  <script src="/js/api.js"></script>
+  <script src="/js/app.js"></script>
+</body>
+</html>
