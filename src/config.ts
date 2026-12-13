@@ -37,5 +37,8 @@ export const config = {
   },
   get workerLeaseSeconds(): number {
     return integer("WORKER_LEASE_SECONDS", process.env.WORKER_LEASE_SECONDS, 30);
+  },
+  get workerMaxAttempts(): number {
+    return integer("WORKER_MAX_ATTEMPTS", process.env.WORKER_MAX_ATTEMPTS, 5);
   }
 };

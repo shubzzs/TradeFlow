@@ -1,9 +1,17 @@
 import { createHash } from "node:crypto";
-import { Decimal } from "decimal.js";
 import { z } from "zod";
 import { config } from "./config.js";
 import { inTransaction, pool } from "./db.js";
 import { AppError } from "./errors.js";
+import {
+  exceedsMinorUnitLimit,
+  formatMinorUnits,
+  formatQuantityMicros,
+  notionalMinorUnits,
+  parseScaledInteger,
+  reservedCashMinorUnits,
+  toQuantityMicros
+} from "./money.js";
 import { calculateFee } from "./order-rules.js";
 
 const quantityPattern = /^(?:0|[1-9]\d{0,13})(?:\.\d{1,6})?$/;
@@ -16,7 +24,7 @@ export const createOrderSchema = z.object({
   quantity: z.string().regex(quantityPattern, "Quantity must be a positive decimal with at most 6 places"),
   limitPrice: z.string().regex(pricePattern, "Limit price must have at most 2 decimal places").optional()
 }).strict().superRefine((order, context) => {
-  if (new Decimal(order.quantity).lte(0)) {
+  if (quantityPattern.test(order.quantity) && toQuantityMicros(order.quantity) <= 0n) {
     context.addIssue({ code: "custom", path: ["quantity"], message: "Quantity must be greater than zero" });
   }
   if (order.type === "LIMIT" && order.limitPrice === undefined) {
@@ -25,7 +33,7 @@ export const createOrderSchema = z.object({
   if (order.type === "MARKET" && order.limitPrice !== undefined) {
     context.addIssue({ code: "custom", path: ["limitPrice"], message: "Market orders cannot include limitPrice" });
   }
-  if (order.limitPrice !== undefined && new Decimal(order.limitPrice).lte(0)) {
+  if (order.limitPrice !== undefined && pricePattern.test(order.limitPrice) && parseScaledInteger(order.limitPrice, 2) <= 0n) {
     context.addIssue({ code: "custom", path: ["limitPrice"], message: "Limit price must be greater than zero" });
   }
 });
@@ -43,9 +51,10 @@ type OrderRow = {
   side: "BUY" | "SELL";
   order_type: "MARKET" | "LIMIT";
   quantity: string;
-  limit_price: string | null;
+  limit_price_minor: string | null;
   status: string;
   rejection_code: string | null;
+  failure_code: string | null;
   created_at: Date;
   updated_at: Date;
 };
@@ -57,9 +66,10 @@ export function toPublicOrder(order: OrderRow): Record<string, unknown> {
     side: order.side,
     type: order.order_type,
     quantity: order.quantity,
-    limitPrice: order.limit_price,
+    limitPrice: order.limit_price_minor === null ? null : formatMinorUnits(order.limit_price_minor),
     status: order.status,
     rejectionCode: order.rejection_code,
+    failureCode: order.failure_code,
     createdAt: order.created_at,
     updatedAt: order.updated_at
   };
@@ -86,32 +96,45 @@ export async function submitOrder(userId: string, input: CreateOrderInput, idemp
       return order;
     }
 
-    const instrumentResult = await client.query<{ last_price: string }>(
-      "SELECT last_price FROM instruments WHERE symbol = $1 AND enabled = true",
+    const instrumentResult = await client.query<{ last_price_minor: string }>(
+      "SELECT last_price_minor FROM instruments WHERE symbol = $1 AND enabled = true",
       [input.symbol]
     );
     const instrument = instrumentResult.rows[0];
     if (!instrument) throw new AppError(404, "INSTRUMENT_NOT_FOUND", "Instrument is unavailable");
-    const accountResult = await client.query<{ id: string; cash_balance: string; cash_reserved: string }>(
-      "SELECT id, cash_balance, cash_reserved FROM accounts WHERE user_id = $1 FOR UPDATE",
+    const accountResult = await client.query<{
+      id: string;
+      cash_balance_minor: string;
+      cash_reserved_minor: string;
+    }>(
+      "SELECT id, cash_balance_minor, cash_reserved_minor FROM accounts WHERE user_id = $1 FOR UPDATE",
       [userId]
     );
     const account = accountResult.rows[0];
     if (!account) throw new AppError(404, "ACCOUNT_NOT_FOUND", "Trading account was not found");
 
-    const quantity = new Decimal(input.quantity);
-    const valuationPrice = new Decimal(input.limitPrice ?? instrument.last_price);
-    const reservedCash = input.side === "BUY"
-      ? valuationPrice.mul(quantity).plus(calculateFee(valuationPrice.mul(quantity), config.feeBps)).toDecimalPlaces(2)
-      : new Decimal(0);
-    let reservedQuantity = new Decimal(0);
+    const quantityMicros = toQuantityMicros(input.quantity);
+    const valuationPriceMinor = input.limitPrice === undefined
+      ? BigInt(instrument.last_price_minor)
+      : parseScaledInteger(input.limitPrice, 2);
+    const estimatedNotional = notionalMinorUnits(valuationPriceMinor, quantityMicros);
+    const reservedCashMinor = input.side === "BUY"
+      ? reservedCashMinorUnits(valuationPriceMinor, quantityMicros, config.feeBps)
+      : 0n;
+    const estimatedProceeds = estimatedNotional - calculateFee(estimatedNotional, config.feeBps);
+    if (
+      exceedsMinorUnitLimit(reservedCashMinor) ||
+      (input.side === "SELL" && exceedsMinorUnitLimit(BigInt(account.cash_balance_minor) + estimatedProceeds))
+    ) {
+      throw new AppError(422, "ORDER_VALUE_TOO_LARGE", "Order value exceeds the supported account balance range");
+    }
+    let reservedQuantityMicros = 0n;
 
     if (input.side === "BUY") {
-      const availableCash = new Decimal(account.cash_balance).minus(account.cash_reserved);
-      if (availableCash.lt(reservedCash)) {
+      const availableCashMinor = BigInt(account.cash_balance_minor) - BigInt(account.cash_reserved_minor);
+      if (availableCashMinor < reservedCashMinor) {
         throw new AppError(422, "INSUFFICIENT_FUNDS", "Available simulated cash is insufficient for this order");
       }
-      await client.query("UPDATE accounts SET cash_reserved = cash_reserved + $1 WHERE id = $2", [reservedCash.toFixed(2), account.id]);
     } else {
       const positionResult = await client.query<{ quantity: string; reserved_quantity: string }>(
         "SELECT quantity, reserved_quantity FROM positions WHERE account_id = $1 AND symbol = $2 FOR UPDATE",
@@ -119,39 +142,61 @@ export async function submitOrder(userId: string, input: CreateOrderInput, idemp
       );
       const position = positionResult.rows[0];
       const availableQuantity = position
-        ? new Decimal(position.quantity).minus(position.reserved_quantity)
-        : new Decimal(0);
-      if (availableQuantity.lt(quantity)) {
+        ? toQuantityMicros(position.quantity) - toQuantityMicros(position.reserved_quantity)
+        : 0n;
+      if (availableQuantity < quantityMicros) {
         throw new AppError(422, "INSUFFICIENT_HOLDINGS", "Available simulated holdings are insufficient for this order");
       }
-      reservedQuantity = quantity;
-      await client.query(
-        "UPDATE positions SET reserved_quantity = reserved_quantity + $1 WHERE account_id = $2 AND symbol = $3",
-        [quantity.toFixed(6), account.id, input.symbol]
-      );
+      reservedQuantityMicros = quantityMicros;
     }
 
     const orderResult = await client.query<OrderRow>(
-      `INSERT INTO orders
-        (user_id, account_id, symbol, side, order_type, quantity, limit_price, status, reserved_cash, reserved_quantity)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, 'ACCEPTED', $8, $9)
-       RETURNING *`,
+      `WITH reserved AS (
+         ${input.side === "BUY"
+           ? "UPDATE accounts SET cash_reserved_minor = cash_reserved_minor + $8 WHERE id = $2 RETURNING id"
+           : "UPDATE positions SET reserved_quantity = reserved_quantity + $9 WHERE account_id = $2 AND symbol = $3 RETURNING account_id AS id"}
+       ),
+       created_order AS (
+         INSERT INTO orders
+           (user_id, account_id, symbol, side, order_type, quantity, limit_price_minor, status, reserved_cash_minor, reserved_quantity)
+         SELECT $1::uuid, $2::uuid, $3::text, $4::text, $5::text, $6::numeric, $7::bigint,
+                'ACCEPTED', $8::bigint, $9::numeric
+         FROM reserved
+         RETURNING *
+       ),
+       created_job AS (
+         INSERT INTO outbox_jobs (order_id)
+         SELECT id FROM created_order
+         RETURNING order_id
+       ),
+       created_event AS (
+         INSERT INTO order_events (order_id, event_type, details)
+         SELECT id, 'ACCEPTED', $12::jsonb FROM created_order
+         RETURNING order_id
+       ),
+       created_idempotency_key AS (
+         INSERT INTO idempotency_keys (user_id, idempotency_key, payload_hash, order_id)
+         SELECT $1::uuid, $11::text, $10::text, id FROM created_order
+         RETURNING order_id
+       )
+       SELECT * FROM created_order`,
       [
-        userId, account.id, input.symbol, input.side, input.type, quantity.toFixed(6),
-        input.limitPrice ?? null, reservedCash.toFixed(2), reservedQuantity.toFixed(6)
+        userId,
+        account.id,
+        input.symbol,
+        input.side,
+        input.type,
+        formatQuantityMicros(quantityMicros),
+        input.limitPrice === undefined ? null : parseScaledInteger(input.limitPrice, 2),
+        reservedCashMinor,
+        formatQuantityMicros(reservedQuantityMicros),
+        payloadHash,
+        idempotencyKey,
+        JSON.stringify({ side: input.side, type: input.type, symbol: input.symbol })
       ]
     );
     const order = orderResult.rows[0];
     if (!order) throw new Error("Order insert returned no row");
-    await client.query("INSERT INTO outbox_jobs (order_id) VALUES ($1)", [order.id]);
-    await client.query(
-      "INSERT INTO order_events (order_id, event_type, details) VALUES ($1, 'ACCEPTED', $2)",
-      [order.id, JSON.stringify({ side: input.side, type: input.type, symbol: input.symbol })]
-    );
-    await client.query(
-      "INSERT INTO idempotency_keys (user_id, idempotency_key, payload_hash, order_id) VALUES ($1, $2, $3, $4)",
-      [userId, idempotencyKey, payloadHash, order.id]
-    );
     return order;
   });
 }
@@ -159,10 +204,11 @@ export async function submitOrder(userId: string, input: CreateOrderInput, idemp
 export async function getOrder(userId: string, orderId: string): Promise<Record<string, unknown>> {
   const result = await pool.query(
     `SELECT o.id, o.symbol, o.side, o.order_type AS type, o.quantity,
-            o.limit_price AS "limitPrice", o.status, o.rejection_code AS "rejectionCode",
+            o.limit_price_minor AS "limitPriceMinor", o.status, o.rejection_code AS "rejectionCode",
+            o.failure_code AS "failureCode",
             o.created_at AS "createdAt", o.updated_at AS "updatedAt",
-            e.id AS execution_id, e.quantity AS executed_quantity, e.price AS executed_price,
-            e.fee AS execution_fee, e.executed_at,
+            e.id AS execution_id, e.quantity AS executed_quantity, e.price_minor AS executed_price_minor,
+            e.fee_minor AS execution_fee_minor, e.executed_at,
             COALESCE(json_agg(json_build_object(
               'type', ev.event_type,
               'details', ev.details,
@@ -177,18 +223,22 @@ export async function getOrder(userId: string, orderId: string): Promise<Record<
   );
   const row = result.rows[0] as Record<string, unknown> | undefined;
   if (!row) throw new AppError(404, "ORDER_NOT_FOUND", "Order was not found");
+  row.limitPrice = row.limitPriceMinor === null
+    ? null
+    : formatMinorUnits(String(row.limitPriceMinor));
+  delete row.limitPriceMinor;
   if (row.execution_id) {
     row.execution = {
       quantity: row.executed_quantity,
-      price: row.executed_price,
-      fee: row.execution_fee,
+      price: formatMinorUnits(String(row.executed_price_minor)),
+      fee: formatMinorUnits(String(row.execution_fee_minor)),
       executedAt: row.executed_at
     };
   }
   delete row.execution_id;
   delete row.executed_quantity;
-  delete row.executed_price;
-  delete row.execution_fee;
+  delete row.executed_price_minor;
+  delete row.execution_fee_minor;
   delete row.executed_at;
   return row;
 }
@@ -232,7 +282,7 @@ export async function cancelOrder(userId: string, orderId: string): Promise<Orde
     );
     const job = jobResult.rows[0];
     if (!job) throw new AppError(404, "ORDER_NOT_FOUND", "Order was not found");
-    const orderResult = await client.query<OrderRow & { reserved_cash: string; reserved_quantity: string }>(
+    const orderResult = await client.query<OrderRow & { reserved_cash_minor: string; reserved_quantity: string }>(
       "SELECT * FROM orders WHERE id = $1 AND user_id = $2 FOR UPDATE",
       [orderId, userId]
     );
@@ -244,7 +294,7 @@ export async function cancelOrder(userId: string, orderId: string): Promise<Orde
 
     await releaseReservation(client, order);
     const updated = await client.query<OrderRow>(
-      "UPDATE orders SET status = 'CANCELLED', reserved_cash = 0, reserved_quantity = 0, updated_at = now() WHERE id = $1 RETURNING *",
+      "UPDATE orders SET status = 'CANCELLED', reserved_cash_minor = 0, reserved_quantity = 0, updated_at = now() WHERE id = $1 RETURNING *",
       [orderId]
     );
     await client.query("UPDATE outbox_jobs SET status = 'DONE', updated_at = now() WHERE id = $1", [job.id]);
@@ -257,8 +307,8 @@ export async function cancelOrder(userId: string, orderId: string): Promise<Orde
 
 export async function getAccount(userId: string): Promise<Record<string, unknown>> {
   const accountResult = await pool.query(
-    `SELECT id, cash_balance AS "cashBalance", cash_reserved AS "cashReserved",
-            cash_balance - cash_reserved AS "availableCash"
+    `SELECT id, cash_balance_minor AS "cashBalanceMinor", cash_reserved_minor AS "cashReservedMinor",
+            cash_balance_minor - cash_reserved_minor AS "availableCashMinor"
      FROM accounts WHERE user_id = $1`,
     [userId]
   );
@@ -270,27 +320,41 @@ export async function getAccount(userId: string): Promise<Record<string, unknown
      FROM positions WHERE account_id = $1 AND quantity > 0 ORDER BY symbol`,
     [account.id]
   );
-  return { cashBalance: account.cashBalance, cashReserved: account.cashReserved, availableCash: account.availableCash, positions: positions.rows };
+  return {
+    cashBalance: formatMinorUnits(String(account.cashBalanceMinor)),
+    cashReserved: formatMinorUnits(String(account.cashReservedMinor)),
+    availableCash: formatMinorUnits(String(account.availableCashMinor)),
+    positions: positions.rows
+  };
 }
 
 export async function listInstruments(): Promise<Array<{ symbol: string; name: string; price: string }>> {
-  const { rows } = await pool.query<{ symbol: string; name: string; price: string }>(
-    "SELECT symbol, name, last_price AS price FROM instruments WHERE enabled = true ORDER BY symbol"
+  const { rows } = await pool.query<{ symbol: string; name: string; price_minor: string }>(
+    "SELECT symbol, name, last_price_minor AS price_minor FROM instruments WHERE enabled = true ORDER BY symbol"
   );
-  return rows;
+  return rows.map(({ symbol, name, price_minor }) => ({
+    symbol,
+    name,
+    price: formatMinorUnits(price_minor)
+  }));
 }
 
 export async function releaseReservation(
   client: import("pg").PoolClient,
-  order: { account_id: string; symbol: string; reserved_cash: string; reserved_quantity: string }
+  order: { account_id: string; symbol: string; reserved_cash_minor: string; reserved_quantity: string }
 ): Promise<void> {
-  if (new Decimal(order.reserved_cash).gt(0)) {
-    await client.query("UPDATE accounts SET cash_reserved = cash_reserved - $1 WHERE id = $2", [order.reserved_cash, order.account_id]);
+  const reservedCashMinor = BigInt(order.reserved_cash_minor);
+  const reservedQuantityMicros = toQuantityMicros(order.reserved_quantity);
+  if (reservedCashMinor > 0n) {
+    await client.query(
+      "UPDATE accounts SET cash_reserved_minor = cash_reserved_minor - $1 WHERE id = $2",
+      [reservedCashMinor, order.account_id]
+    );
   }
-  if (new Decimal(order.reserved_quantity).gt(0)) {
+  if (reservedQuantityMicros > 0n) {
     await client.query(
       "UPDATE positions SET reserved_quantity = reserved_quantity - $1 WHERE account_id = $2 AND symbol = $3",
-      [order.reserved_quantity, order.account_id, order.symbol]
+      [formatQuantityMicros(reservedQuantityMicros), order.account_id, order.symbol]
     );
   }
 }

@@ -1,10 +1,16 @@
-import { Decimal } from "decimal.js";
 import { config } from "./config.js";
 import { inTransaction, pool } from "./db.js";
 import { releaseReservation } from "./orders.js";
 import { calculateFee, isLimitExecutable } from "./order-rules.js";
+import {
+  exceedsMinorUnitLimit,
+  formatMinorUnits,
+  formatQuantityMicros,
+  notionalMinorUnits,
+  toQuantityMicros
+} from "./money.js";
 
-type ClaimedJob = { id: number; order_id: string };
+type ClaimedJob = { id: number; order_id: string; attempts: number };
 type WorkerOrder = {
   id: string;
   account_id: string;
@@ -12,9 +18,9 @@ type WorkerOrder = {
   side: "BUY" | "SELL";
   order_type: "MARKET" | "LIMIT";
   quantity: string;
-  limit_price: string | null;
+  limit_price_minor: string | null;
   status: string;
-  reserved_cash: string;
+  reserved_cash_minor: string;
   reserved_quantity: string;
 };
 
@@ -38,7 +44,7 @@ async function claimNextJob(): Promise<ClaimedJob | undefined> {
        SET status = 'PROCESSING', attempts = attempts + 1,
            lease_until = now() + ($1 * interval '1 second'), updated_at = now()
        FROM candidate c WHERE j.id = c.id
-       RETURNING j.id, j.order_id`,
+       RETURNING j.id, j.order_id, j.attempts`,
       [config.workerLeaseSeconds]
     );
     const job = result.rows[0];
@@ -48,10 +54,26 @@ async function claimNextJob(): Promise<ClaimedJob | undefined> {
       [job.order_id]
     );
     const order = orderResult.rows[0];
-    if (order?.status === "ACCEPTED") {
+    if (!order || ["FILLED", "REJECTED", "CANCELLED", "FAILED"].includes(order.status)) {
+      await client.query("UPDATE outbox_jobs SET status = 'DONE', lease_until = NULL, updated_at = now() WHERE id = $1", [job.id]);
+      return undefined;
+    }
+    if (order.status === "ACCEPTED") {
       await client.query("UPDATE orders SET status = 'PROCESSING', updated_at = now() WHERE id = $1", [order.id]);
       await client.query("INSERT INTO order_events (order_id, event_type) VALUES ($1, 'PROCESSING')", [order.id]);
-    } else if (!order || ["FILLED", "REJECTED", "CANCELLED"].includes(order.status)) {
+    }
+    if (job.attempts > config.workerMaxAttempts) {
+      await releaseReservation(client, order);
+      await client.query(
+        `UPDATE orders SET status = 'FAILED', failure_code = 'RETRIES_EXHAUSTED',
+           reserved_cash_minor = 0, reserved_quantity = 0, updated_at = now()
+         WHERE id = $1`,
+        [order.id]
+      );
+      await client.query(
+        "INSERT INTO order_events (order_id, event_type, details) VALUES ($1, 'FAILED', $2)",
+        [order.id, JSON.stringify({ code: "RETRIES_EXHAUSTED", attempts: job.attempts - 1 })]
+      );
       await client.query("UPDATE outbox_jobs SET status = 'DONE', lease_until = NULL, updated_at = now() WHERE id = $1", [job.id]);
       return undefined;
     }
@@ -76,8 +98,8 @@ async function executeClaimedJob(job: ClaimedJob): Promise<void> {
       return;
     }
 
-    const priceResult = await client.query<{ last_price: string }>(
-      "SELECT last_price FROM instruments WHERE symbol = $1 AND enabled = true",
+    const priceResult = await client.query<{ last_price_minor: string }>(
+      "SELECT last_price_minor FROM instruments WHERE symbol = $1 AND enabled = true",
       [order.symbol]
     );
     const priceRow = priceResult.rows[0];
@@ -85,57 +107,74 @@ async function executeClaimedJob(job: ClaimedJob): Promise<void> {
       await rejectOrder(client, job.id, order, "INSTRUMENT_UNAVAILABLE");
       return;
     }
-    const price = new Decimal(priceRow.last_price);
-    const limitPrice = order.limit_price === null ? null : new Decimal(order.limit_price);
-    if (!isLimitExecutable(order.side, limitPrice, price)) {
+    const priceMinor = BigInt(priceRow.last_price_minor);
+    const limitPriceMinor = order.limit_price_minor === null ? null : BigInt(order.limit_price_minor);
+    if (!isLimitExecutable(order.side, limitPriceMinor, priceMinor)) {
       await rejectOrder(client, job.id, order, "NOT_EXECUTABLE");
       return;
     }
 
-    await client.query("SELECT id FROM accounts WHERE id = $1 FOR UPDATE", [order.account_id]);
-    const quantity = new Decimal(order.quantity);
-    const gross = price.mul(quantity).toDecimalPlaces(2);
-    const fee = calculateFee(gross, config.feeBps);
+    const accountResult = await client.query<{ cash_balance_minor: string }>(
+      "SELECT cash_balance_minor FROM accounts WHERE id = $1 FOR UPDATE",
+      [order.account_id]
+    );
+    const account = accountResult.rows[0];
+    if (!account) throw new Error("Order references a missing account");
+    const quantityMicros = toQuantityMicros(order.quantity);
+    const grossMinor = notionalMinorUnits(priceMinor, quantityMicros);
+    const feeMinor = calculateFee(grossMinor, config.feeBps);
     if (order.side === "BUY") {
-      const actualCost = gross.plus(fee).toDecimalPlaces(2);
-      if (actualCost.gt(order.reserved_cash)) {
+      const actualCostMinor = grossMinor + feeMinor;
+      if (exceedsMinorUnitLimit(actualCostMinor) || actualCostMinor > BigInt(order.reserved_cash_minor)) {
         await rejectOrder(client, job.id, order, "INSUFFICIENT_FUNDS");
         return;
       }
       await client.query(
-        "UPDATE accounts SET cash_balance = cash_balance - $1, cash_reserved = cash_reserved - $2 WHERE id = $3",
-        [actualCost.toFixed(2), order.reserved_cash, order.account_id]
+        "UPDATE accounts SET cash_balance_minor = cash_balance_minor - $1, cash_reserved_minor = cash_reserved_minor - $2 WHERE id = $3",
+        [actualCostMinor, BigInt(order.reserved_cash_minor), order.account_id]
       );
       await client.query(
         `INSERT INTO positions (account_id, symbol, quantity) VALUES ($1, $2, $3)
          ON CONFLICT (account_id, symbol) DO UPDATE SET quantity = positions.quantity + EXCLUDED.quantity`,
-        [order.account_id, order.symbol, quantity.toFixed(6)]
+        [order.account_id, order.symbol, formatQuantityMicros(quantityMicros)]
       );
     } else {
+      const newBalanceMinor = BigInt(account.cash_balance_minor) + grossMinor - feeMinor;
+      if (exceedsMinorUnitLimit(newBalanceMinor)) {
+        await rejectOrder(client, job.id, order, "ACCOUNT_BALANCE_LIMIT");
+        return;
+      }
       await client.query(
         `UPDATE positions
          SET quantity = quantity - $1, reserved_quantity = reserved_quantity - $1
          WHERE account_id = $2 AND symbol = $3`,
-        [quantity.toFixed(6), order.account_id, order.symbol]
+        [formatQuantityMicros(quantityMicros), order.account_id, order.symbol]
       );
       await client.query(
-        "UPDATE accounts SET cash_balance = cash_balance + $1 - $2 WHERE id = $3",
-        [gross.toFixed(2), fee.toFixed(2), order.account_id]
+        "UPDATE accounts SET cash_balance_minor = cash_balance_minor + $1 - $2 WHERE id = $3",
+        [grossMinor, feeMinor, order.account_id]
       );
     }
     await client.query(
-      `INSERT INTO executions (order_id, symbol, side, quantity, price, fee)
+      `INSERT INTO executions (order_id, symbol, side, quantity, price_minor, fee_minor)
        VALUES ($1, $2, $3, $4, $5, $6)`,
-      [order.id, order.symbol, order.side, quantity.toFixed(6), price.toFixed(2), fee.toFixed(2)]
+      [order.id, order.symbol, order.side, formatQuantityMicros(quantityMicros), priceMinor, feeMinor]
     );
     await client.query(
-      `UPDATE orders SET status = 'FILLED', reserved_cash = 0, reserved_quantity = 0, updated_at = now()
+      `UPDATE orders SET status = 'FILLED', reserved_cash_minor = 0, reserved_quantity = 0, updated_at = now()
        WHERE id = $1`,
       [order.id]
     );
     await client.query(
       "INSERT INTO order_events (order_id, event_type, details) VALUES ($1, 'FILLED', $2)",
-      [order.id, JSON.stringify({ price: price.toFixed(2), quantity: quantity.toFixed(6), fee: fee.toFixed(2) })]
+      [
+        order.id,
+        JSON.stringify({
+          price: formatMinorUnits(priceMinor),
+          quantity: formatQuantityMicros(quantityMicros),
+          fee: formatMinorUnits(feeMinor)
+        })
+      ]
     );
     await client.query("UPDATE outbox_jobs SET status = 'DONE', lease_until = NULL, updated_at = now() WHERE id = $1", [job.id]);
   });
@@ -149,7 +188,7 @@ async function rejectOrder(
 ): Promise<void> {
   await releaseReservation(client, order);
   await client.query(
-    "UPDATE orders SET status = 'REJECTED', rejection_code = $2, reserved_cash = 0, reserved_quantity = 0, updated_at = now() WHERE id = $1",
+    "UPDATE orders SET status = 'REJECTED', rejection_code = $2, reserved_cash_minor = 0, reserved_quantity = 0, updated_at = now() WHERE id = $1",
     [order.id, code]
   );
   await client.query(

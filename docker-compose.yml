@@ -41,6 +41,15 @@ services:
       migrate:
         condition: service_completed_successfully
 
+  client:
+    build:
+      context: .
+      dockerfile: Dockerfile.frontend
+    ports:
+      - "127.0.0.1:${CLIENT_PORT:-5173}:80"
+    depends_on:
+      - api
+
   worker:
     build: .
     command: ["node", "dist/worker-main.js"]
@@ -51,6 +60,7 @@ services:
       SIMULATED_FEE_BPS: 10
       WORKER_POLL_MS: 500
       WORKER_LEASE_SECONDS: 30
+      WORKER_MAX_ATTEMPTS: 5
     depends_on:
       migrate:
         condition: service_completed_successfully

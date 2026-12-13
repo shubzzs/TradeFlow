@@ -1,5 +1,4 @@
 import express, { type NextFunction, type Request, type Response } from "express";
-import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { authenticate, credentialsSchema, issueToken, register, verifyToken, type AuthUser } from "./auth.js";
 import { pool } from "./db.js";
@@ -9,7 +8,6 @@ import { cancelOrder, createOrderSchema, getAccount, getOrder, listInstruments, 
 const app = express();
 app.disable("x-powered-by");
 app.use(express.json({ limit: "32kb", strict: true }));
-app.use(express.static(fileURLToPath(new URL("../public/", import.meta.url))));
 
 const idSchema = z.string().uuid();
 const paginationSchema = z.object({
@@ -36,6 +34,17 @@ app.get("/openapi.json", (_req, res) => {
       securitySchemes: { bearerAuth: { type: "http", scheme: "bearer", bearerFormat: "JWT" } },
       schemas: {
         Error: { type: "object", properties: { error: { type: "object", properties: { code: { type: "string" }, message: { type: "string" } }, required: ["code", "message"] } }, required: ["error"] },
+        Order: {
+          type: "object",
+          properties: {
+            status: { type: "string", enum: ["ACCEPTED", "PROCESSING", "FILLED", "REJECTED", "CANCELLED", "FAILED"] },
+            quantity: { type: "string", description: "Decimal quantity with up to 6 fractional digits." },
+            limitPrice: { type: ["string", "null"], description: "Decimal currency string; money is stored internally in integer minor units." },
+            rejectionCode: { type: ["string", "null"] },
+            failureCode: { type: ["string", "null"], description: "Present for terminal worker failure." }
+          },
+          required: ["status", "quantity", "limitPrice", "rejectionCode", "failureCode"]
+        },
         OrderRequest: {
           type: "object",
           required: ["symbol", "side", "type", "quantity"],

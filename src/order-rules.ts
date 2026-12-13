@@ -1,14 +1,13 @@
-import { Decimal } from "decimal.js";
+import { feeMinorUnits, isLimitPriceExecutable } from "./money.js";
 
-export function calculateFee(amount: Decimal, feeBps: number): Decimal {
-  return amount.mul(feeBps).div(10000).toDecimalPlaces(2, Decimal.ROUND_CEIL);
+export function calculateFee(notionalMinorUnits: bigint, feeBps: number): bigint {
+  return feeMinorUnits(notionalMinorUnits, feeBps);
 }
 
 export function isLimitExecutable(
   side: "BUY" | "SELL",
-  limitPrice: Decimal | null,
-  simulatedPrice: Decimal
+  limitPriceMinorUnits: bigint | null,
+  simulatedPriceMinorUnits: bigint
 ): boolean {
-  if (limitPrice === null) return true;
-  return side === "BUY" ? limitPrice.gte(simulatedPrice) : limitPrice.lte(simulatedPrice);
+  return isLimitPriceExecutable(side, limitPriceMinorUnits, simulatedPriceMinorUnits);
 }
