@@ -19,6 +19,26 @@ afterAll(async () => {
 });
 
 describe("HTTP contract", () => {
+  it("serves the TradeFlow dashboard from the API origin", async () => {
+    const [response, styles, script] = await Promise.all([
+      fetch(`${baseUrl}/`),
+      fetch(`${baseUrl}/styles.css`),
+      fetch(`${baseUrl}/app.js`)
+    ]);
+    const html = await response.text();
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toContain("text/html");
+    expect(html).toContain("See every order step.");
+    expect(html).toContain("SIMULATOR ONLY");
+    expect(html).toContain("A SIMULATED ORDER MOVES THROUGH");
+    expect(html).toContain("Seeded instruments");
+    expect(styles.status).toBe(200);
+    expect(styles.headers.get("content-type")).toContain("text/css");
+    expect(script.status).toBe(200);
+    expect(script.headers.get("content-type")).toContain("javascript");
+  });
+
   it("serves liveness and OpenAPI", async () => {
     const [health, spec] = await Promise.all([
       fetch(`${baseUrl}/health/live`),

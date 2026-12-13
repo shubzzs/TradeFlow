@@ -1,4 +1,5 @@
 import express, { type NextFunction, type Request, type Response } from "express";
+import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { authenticate, credentialsSchema, issueToken, register, verifyToken, type AuthUser } from "./auth.js";
 import { pool } from "./db.js";
@@ -8,6 +9,7 @@ import { cancelOrder, createOrderSchema, getAccount, getOrder, listInstruments, 
 const app = express();
 app.disable("x-powered-by");
 app.use(express.json({ limit: "32kb", strict: true }));
+app.use(express.static(fileURLToPath(new URL("../public/", import.meta.url))));
 
 const idSchema = z.string().uuid();
 const paginationSchema = z.object({

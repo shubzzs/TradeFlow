@@ -20,7 +20,7 @@ services:
     command: ["node", "dist/migrate.js"]
     environment:
       DATABASE_URL: postgres://tradeflow:tradeflow@db:5432/tradeflow
-      JWT_SECRET: local-compose-only-change-me-please-32chars
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
     depends_on:
       db:
         condition: service_healthy
@@ -33,7 +33,7 @@ services:
       NODE_ENV: development
       PORT: 3000
       DATABASE_URL: postgres://tradeflow:tradeflow@db:5432/tradeflow
-      JWT_SECRET: local-compose-only-change-me-please-32chars
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
       SIMULATED_FEE_BPS: 10
     ports:
       - "127.0.0.1:3000:3000"
@@ -47,7 +47,7 @@ services:
     environment:
       NODE_ENV: development
       DATABASE_URL: postgres://tradeflow:tradeflow@db:5432/tradeflow
-      JWT_SECRET: local-compose-only-change-me-please-32chars
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
       SIMULATED_FEE_BPS: 10
       WORKER_POLL_MS: 500
       WORKER_LEASE_SECONDS: 30
