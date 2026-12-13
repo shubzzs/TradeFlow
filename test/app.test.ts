@@ -29,8 +29,10 @@ describe("HTTP contract", () => {
 
     expect(response.status).toBe(200);
     expect(response.headers.get("content-type")).toContain("text/html");
-    expect(html).toContain("Your simulator desk");
+    expect(html).toContain("See every order step.");
     expect(html).toContain("SIMULATOR ONLY");
+    expect(html).toContain("A SIMULATED ORDER MOVES THROUGH");
+    expect(html).toContain("Seeded instruments");
     expect(styles.status).toBe(200);
     expect(styles.headers.get("content-type")).toContain("text/css");
     expect(script.status).toBe(200);

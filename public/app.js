@@ -10,6 +10,7 @@ const state = {
 
 const elements = {
   authPanel: document.querySelector("#auth-panel"),
+  landingPanel: document.querySelector("#landing-panel"),
   authForm: document.querySelector("#auth-form"),
   authError: document.querySelector("#auth-error"),
   authSubmit: document.querySelector("#auth-submit"),
@@ -17,11 +18,15 @@ const elements = {
   password: document.querySelector("#auth-password"),
   passwordHint: document.querySelector("#password-hint"),
   dashboard: document.querySelector("#dashboard"),
+  pageTitle: document.querySelector("#page-title"),
+  pageDescription: document.querySelector("#page-description"),
   appError: document.querySelector("#app-error"),
   appSuccess: document.querySelector("#app-success"),
   sessionControls: document.querySelector("#session-controls"),
+  workspaceNav: document.querySelector("#workspace-nav"),
   sessionEmail: document.querySelector("#session-email"),
   instrumentRows: document.querySelector("#instrument-rows"),
+  publicInstrumentRows: document.querySelector("#public-instrument-rows"),
   instrumentError: document.querySelector("#instrument-error"),
   instrumentSelect: document.querySelector("#instrument"),
   orderForm: document.querySelector("#order-form"),
@@ -103,10 +108,16 @@ async function request(path, options = {}) {
 }
 
 function setAuthenticated(authenticated, email = "") {
+  elements.landingPanel.hidden = authenticated;
   elements.authPanel.hidden = authenticated;
   elements.dashboard.hidden = !authenticated;
   elements.sessionControls.hidden = !authenticated;
+  elements.workspaceNav.hidden = !authenticated;
   elements.sessionEmail.textContent = email;
+  elements.pageTitle.textContent = authenticated ? "Your simulator desk" : "See every order step.";
+  elements.pageDescription.textContent = authenticated
+    ? "Manage simulated cash, positions, and orders from one clear workspace."
+    : "Practice the workflow with fixed prices and simulated money—never a live market.";
 }
 
 function setAuthMode(mode) {
@@ -128,10 +139,12 @@ function setAuthMode(mode) {
 
 function renderInstruments() {
   elements.instrumentRows.replaceChildren();
+  elements.publicInstrumentRows.replaceChildren();
   elements.instrumentSelect.replaceChildren();
 
   if (state.instruments.length === 0) {
     setTableMessage(elements.instrumentRows, 4, "No seeded instruments are available.");
+    setTableMessage(elements.publicInstrumentRows, 3, "No seeded instruments are available.");
     const option = document.createElement("option");
     option.value = "";
     option.textContent = "No instruments available";
@@ -149,31 +162,40 @@ function renderInstruments() {
     option.textContent = `${instrument.symbol} — ${instrument.name}`;
     elements.instrumentSelect.append(option);
 
-    const row = document.createElement("tr");
-    const symbol = document.createElement("td");
-    symbol.className = "symbol-cell";
-    symbol.textContent = instrument.symbol;
-    const name = document.createElement("td");
-    name.className = "instrument-name";
-    name.textContent = instrument.name;
-    const price = document.createElement("td");
-    price.className = "align-right";
-    price.textContent = formatMoney(instrument.price);
+    elements.instrumentRows.append(createInstrumentRow(instrument, true));
+    elements.publicInstrumentRows.append(createInstrumentRow(instrument, false));
+  }
+}
+
+function createInstrumentRow(instrument, includeAction) {
+  const row = document.createElement("tr");
+  const symbol = document.createElement("td");
+  symbol.className = "symbol-cell";
+  symbol.textContent = instrument.symbol;
+  const name = document.createElement("td");
+  name.className = "instrument-name";
+  name.textContent = instrument.name;
+  const price = document.createElement("td");
+  price.className = "align-right";
+  price.textContent = formatMoney(instrument.price);
+  row.append(symbol, name, price);
+
+  if (includeAction) {
     const action = document.createElement("td");
-    const trade = document.createElement("button");
-    trade.className = "use-instrument";
-    trade.type = "button";
-    trade.textContent = "Select";
-    trade.setAttribute("aria-label", `Select ${instrument.symbol} for an order`);
-    trade.addEventListener("click", () => {
+    const select = document.createElement("button");
+    select.className = "use-instrument";
+    select.type = "button";
+    select.textContent = "Select";
+    select.setAttribute("aria-label", `Select ${instrument.symbol} for an order`);
+    select.addEventListener("click", () => {
       elements.instrumentSelect.value = instrument.symbol;
       elements.orderForm.scrollIntoView({ behavior: "smooth", block: "center" });
       elements.quantity.focus({ preventScroll: true });
     });
-    action.append(trade);
-    row.append(symbol, name, price, action);
-    elements.instrumentRows.append(row);
+    action.append(select);
+    row.append(action);
   }
+  return row;
 }
 
 function renderPositions(positions) {
@@ -276,6 +298,7 @@ async function loadInstruments() {
   } catch (error) {
     showNotice(elements.instrumentError, error.message);
     setTableMessage(elements.instrumentRows, 4, "Instrument list could not be loaded.");
+    setTableMessage(elements.publicInstrumentRows, 3, "Seeded prices could not be loaded.");
     if (state.instruments.length === 0) {
       elements.instrumentSelect.disabled = true;
       elements.submitOrder.disabled = true;

@@ -64,7 +64,7 @@ components:
     backgroundColor: "{colors.paper}"
     textColor: "{colors.navy}"
     padding: "10px 12px"
-    height: "43px"
+    height: "44px"
 ---
 
 # Design System: TradeFlow
@@ -73,9 +73,9 @@ components:
 
 **Creative North Star: "The Order-Coupon Desk"**
 
-TradeFlow presents a simulated order as a paper coupon that can be followed through each lifecycle event. Crisp ticket stock, ruled fields, perforated dividers, and stamped states give the interface a specific working language without implying a live brokerage terminal.
+TradeFlow presents a simulated order as a paper coupon that can be followed through each lifecycle event. The first-visit showcase makes that lifecycle visible before sign-in; the authenticated desk keeps crisp ticket stock, ruled fields, perforated dividers, and stamped states without implying a live brokerage terminal.
 
-The interface is optimized for a local learner checking the result of an order: cash and holdings are visible, the ticket is actionable, and the ledger keeps the order's path inspectable. All market and account values remain explicitly simulated.
+The interface is optimized for a learner discovering and then operating the simulator: fixed seeded prices and a truthful lifecycle diagram introduce the workflow, while the signed-in desk keeps cash and holdings visible, the ticket actionable, and the ledger inspectable. All market and account values remain explicitly simulated.
 
 **Key Characteristics:**
 - Carrier navy anchors navigation and primary reading order.
@@ -121,6 +121,7 @@ The palette pairs cool paper neutrals with carrier navy and two restricted statu
 
 ### Hierarchy
 - **Display** (700, clamp(1.7rem, 3vw, 2.45rem), 1.12): Page title.
+- **Hero** (700, clamp(2.15rem, 4vw, 3.4rem), 1.04): First-visit showcase statement.
 - **Headline** (700, 1.35rem, 1.2): Major page panels.
 - **Title** (700, 1.15rem, 1.2): Positions and order ledger.
 - **Body** (400, .9rem, 1.5): Form and table content.
@@ -136,7 +137,7 @@ The palette pairs cool paper neutrals with carrier navy and two restricted statu
 
 ## Layout
 
-The main content uses a centered fluid container capped at 1380px. The account strip leads into a two-column workbench: order ticket beside seeded instruments. Positions and the order ledger follow at full width. At 980px the workbench stacks and the balance refresh controls move to their own row; at 620px the account strip and headings reflow to one column. Tables keep their own horizontal scroll region on narrow screens.
+The main content uses a centered fluid container capped at 1380px. Before sign-in, a navy showcase pairs the product explanation with the simulated order lifecycle, then places account access beside the live API's fixed seeded-instrument list. After sign-in, the cash overview leads into a two-column workbench: order ticket beside seeded instruments. Positions and the order ledger follow at full width. Authenticated navigation links to these sections. At 980px the workbench and landing sections stack and balance refresh controls move to their own row; at 620px the account strip, showcase flow, and headings reflow for a narrow screen. Tables keep their own horizontal scroll region on narrow screens.
 
 Spacing is most generous above the page title and between work areas. Fields and closely related controls remain compact. The interface does not use a fixed sidebar or hide key actions behind navigation.
 
@@ -171,13 +172,16 @@ Working surfaces and controls use square corners. The circular information mark 
 - **Internal Padding:** 19–32px for work sheets; 12–24px for compact ledger sheets.
 
 ### Inputs / Fields
-- **Style:** White fill, 1px slate rule, square corners, 10px 12px padding.
+- **Style:** White fill, 1px slate rule, square corners, 10px 12px padding, and 44px minimum height.
 - **Focus:** 3px blue outline offset by 3px.
 - **Error / Disabled:** Errors use dark red copy; unavailable order entry is disabled when seeded instruments cannot load.
 
 ### Navigation
-- **Style:** Compact navy top bar with the TradeFlow wordmark, persistent simulator-only label, API reference, and authenticated session controls.
-- **Mobile:** Preserve the simulator label and sign-out. The header API link moves to the footer at the narrowest widths.
+- **Style:** Compact navy top bar with the TradeFlow wordmark, persistent simulator-only label, API reference, and authenticated section links and session controls.
+- **Mobile:** Preserve the simulator label and sign-out. Authenticated section links wrap to their own row; the header API link moves to the footer at the narrowest widths.
+
+### First-Visit Showcase
+The navy hero names the simulator boundary and diagrams accepted/processing outcomes without presenting a fake live order. The sign-in form sits beside the actual seeded instrument response, labeled as fixed simulated prices. This lets visitors understand the product before authentication without invented holdings, charts, or market claims.
 
 ### Order Ticket
 The order form is the signature coupon: a ruled header, SIM stamp, instrument and side selectors, quantity, optional limit price, and explicit simulator note. Limit price appears only for limit orders. The form sends decimal strings to the API and leaves fees, reservations, and execution decisions to the backend.
