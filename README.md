@@ -17,6 +17,8 @@ docker compose up --build
 
 The API listens on `http://localhost:3000`. PostgreSQL data is stored in the `tradeflow-db` volume. The `migrate` service applies the versioned initial schema and seeds `ACME`, `NORTH`, `PIONEER`, and `RIVER`; the API and worker start after migration succeeds.
 
+Open `http://localhost:3000` for the browser dashboard. Sign in or create a simulated account to view balances, positions, seeded prices, and order history, and to submit or cancel eligible simulated orders. The dashboard is served by the API process on the same port; the separate worker must remain running for accepted orders to progress.
+
 Compose reads `JWT_SECRET` from `.env` and requires it to be set. The same secret is passed to the migration, API, and worker services; do not commit `.env` or use a production secret for local development.
 
 Without Compose, start PostgreSQL separately, set `DATABASE_URL` and `JWT_SECRET`, then run:
@@ -28,6 +30,8 @@ npm run dev
 # In another terminal:
 npm run dev:worker
 ```
+
+With the API and worker running, open `http://localhost:3000` in a browser. The UI uses the same API origin and requires no separate frontend server or port.
 
 ## API
 
